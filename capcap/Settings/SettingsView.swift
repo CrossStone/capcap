@@ -2,6 +2,34 @@ import AppKit
 import Carbon
 import PermissionFlow
 
+/// Cross-version handle for which Privacy & Security pane to open. The real
+/// `PermissionFlowPane` enum is gated on macOS 13+, so we can't reference it
+/// from Monterey-compatible code paths. This thin wrapper adds the legacy
+/// "x-apple.systempreferences" URL fallback used on 12.3.
+enum PermissionFlowPaneCompat {
+    case accessibility
+    case screenRecording
+
+    @available(macOS 13.0, *)
+    var flowPane: PermissionFlowPane {
+        switch self {
+        case .accessibility: return .accessibility
+        case .screenRecording: return .screenRecording
+        }
+    }
+
+    /// `x-apple.systempreferences` deep link used on Monterey, where
+    /// `PermissionFlow` (and its System Settings deep links) is unavailable.
+    var legacyPrefURL: String {
+        switch self {
+        case .accessibility:
+            return "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        case .screenRecording:
+            return "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+        }
+    }
+}
+
 // MARK: - Tab model
 
 enum SettingsTab: CaseIterable {
@@ -208,12 +236,26 @@ class SettingsView: NSView {
 
     private var refreshTimer: Timer?
     private var gradientLayer: CAGradientLayer?
-    private lazy var permissionFlowController = PermissionFlow.makeController(
-        configuration: PermissionFlowConfiguration(
-            requiredAppURLs: [Bundle.main.bundleURL],
-            localeIdentifier: Defaults.language.lprojName
+    // PermissionFlow's public surface is gated on macOS 13+. We store the
+    // controller as Any? so the property can exist on Monterey, then access
+    // it through the strongly-typed `permissionFlowController` accessor only
+    // when we know we're on a supported OS.
+    private var _permissionFlowController: Any?
+
+    @available(macOS 13.0, *)
+    private var permissionFlowController: PermissionFlowController {
+        if let existing = _permissionFlowController as? PermissionFlowController {
+            return existing
+        }
+        let controller = PermissionFlow.makeController(
+            configuration: PermissionFlowConfiguration(
+                requiredAppURLs: [Bundle.main.bundleURL],
+                localeIdentifier: Defaults.language.lprojName
+            )
         )
-    )
+        _permissionFlowController = controller
+        return controller
+    }
 
     init(frame: NSRect, isStartup: Bool = false) {
         self.isStartup = isStartup
@@ -2011,13 +2053,22 @@ class SettingsView: NSView {
         startPermissionFlow(.screenRecording, from: sender)
     }
 
-    private func startPermissionFlow(_ pane: PermissionFlowPane, from sourceView: NSView) {
-        permissionFlowController.setLocaleIdentifier(Defaults.language.lprojName)
-        permissionFlowController.authorize(
-            pane: pane,
-            suggestedAppURLs: [Bundle.main.bundleURL],
-            sourceFrameInScreen: sourceFrameInScreen(for: sourceView)
-        )
+    private func startPermissionFlow(_ pane: PermissionFlowPaneCompat, from sourceView: NSView) {
+        if #available(macOS 13.0, *) {
+            permissionFlowController.setLocaleIdentifier(Defaults.language.lprojName)
+            permissionFlowController.authorize(
+                pane: pane.flowPane,
+                suggestedAppURLs: [Bundle.main.bundleURL],
+                sourceFrameInScreen: sourceFrameInScreen(for: sourceView)
+            )
+        } else {
+            // PermissionFlow's drag-and-drop panel is macOS 13+. On Monterey
+            // we just open the relevant pane in System Preferences and let
+            // the user authorize manually.
+            if let url = URL(string: pane.legacyPrefURL) {
+                NSWorkspace.shared.open(url)
+            }
+        }
     }
 
     private func sourceFrameInScreen(for view: NSView) -> CGRect? {
@@ -2027,7 +2078,9 @@ class SettingsView: NSView {
     }
 
     func closePermissionFlowPanel() {
-        permissionFlowController.closePanel()
+        if #available(macOS 13.0, *) {
+            permissionFlowController.closePanel()
+        }
     }
 
     @objc private func launchClicked() {
@@ -3009,7 +3062,9 @@ class SettingsView: NSView {
     }
 
     @objc private func updateLocalization() {
-        permissionFlowController.setLocaleIdentifier(Defaults.language.lprojName)
+        if #available(macOS 13.0, *) {
+            permissionFlowController.setLocaleIdentifier(Defaults.language.lprojName)
+        }
         menuBarTitleLabel?.stringValue = L10n.showMenuBarIcon
         launchAtLoginTitleLabel?.stringValue = L10n.launchAtLogin
         demoModeTitleLabel?.stringValue = L10n.demoMode

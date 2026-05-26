@@ -162,10 +162,19 @@ final class RecordingEngine: NSObject {
             config.height = pixelHeight
             config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
             config.showsCursor = true
-            config.capturesAudio = false
+            // capturesAudio is macOS 13+. Default is false on every supported
+            // version, but referencing the property at all on 12.3 would
+            // crash, so gate the assignment.
+            if #available(macOS 13.0, *) {
+                config.capturesAudio = false
+            }
             config.pixelFormat = kCVPixelFormatType_32BGRA
-            config.scalesToFit = false
+            // scalesToFit and colorSpaceName were both introduced in macOS 14.
+            // We skip them on Monterey/Ventura — the default behavior produces
+            // a recording that is still correct, just without the explicit
+            // "don't scale" guarantee or the explicit sRGB tag.
             if #available(macOS 14.0, *) {
+                config.scalesToFit = false
                 config.colorSpaceName = CGColorSpace.sRGB
             }
 

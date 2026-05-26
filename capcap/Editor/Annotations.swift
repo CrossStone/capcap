@@ -1,5 +1,38 @@
 import AppKit
 
+// MARK: - Compatibility
+
+/// `NSBezierPath.cgPath` was introduced in macOS 14. On Monterey/Ventura we
+/// rebuild a `CGPath` by walking the bezier elements ourselves so the rest of
+/// the editor can keep using a single accessor.
+private extension NSBezierPath {
+    var compatCGPath: CGPath {
+        if #available(macOS 14.0, *) {
+            return self.cgPath
+        }
+        let path = CGMutablePath()
+        var points = [NSPoint](repeating: .zero, count: 3)
+        for i in 0..<elementCount {
+            switch element(at: i, associatedPoints: &points) {
+            case .moveTo:
+                path.move(to: points[0])
+            case .lineTo:
+                path.addLine(to: points[0])
+            case .curveTo:
+                path.addCurve(to: points[2], control1: points[0], control2: points[1])
+            case .closePath:
+                path.closeSubpath()
+            // .quadraticCurveTo (added later) — fall through to a no-op so we
+            // don't trip on hypothetical future cases when targeting the
+            // older runtime.
+            @unknown default:
+                break
+            }
+        }
+        return path
+    }
+}
+
 // MARK: - Annotation Protocol
 
 protocol Annotation {
@@ -168,7 +201,7 @@ struct PenAnnotation: Annotation {
 
     func containsPoint(_ point: NSPoint) -> Bool {
         let p = unrotate(point)
-        return strokedPathContains(path.cgPath, point: p, lineWidth: lineWidth)
+        return strokedPathContains(path.compatCGPath, point: p, lineWidth: lineWidth)
     }
 
     func translated(by delta: NSPoint) -> Annotation {
@@ -239,7 +272,7 @@ struct MarkerAnnotation: Annotation {
     func containsPoint(_ point: NSPoint) -> Bool {
         let p = unrotate(point)
         let effectiveWidth = lineWidth * MarkerAnnotation.brushScale
-        return strokedPathContains(path.cgPath, point: p, lineWidth: effectiveWidth)
+        return strokedPathContains(path.compatCGPath, point: p, lineWidth: effectiveWidth)
     }
 
     func translated(by delta: NSPoint) -> Annotation {

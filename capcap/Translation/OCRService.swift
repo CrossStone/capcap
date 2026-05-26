@@ -38,7 +38,12 @@ enum OCRService {
             // Bias toward CJK + Latin scripts; auto-detect still kicks in for
             // anything outside this list.
             request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US", "ja-JP", "ko-KR"]
-            request.automaticallyDetectsLanguage = true
+            // automaticallyDetectsLanguage was added in macOS 13. On 12.3 the
+            // recognizer still works — it just sticks to whichever languages
+            // we supplied above.
+            if #available(macOS 13.0, *) {
+                request.automaticallyDetectsLanguage = true
+            }
 
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
             DispatchQueue.global(qos: .userInitiated).async {

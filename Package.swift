@@ -5,7 +5,13 @@ let package = Package(
     name: "capcap",
     defaultLocalization: "en",
     platforms: [
-        .macOS(.v14)
+        // 12.3 is the lowest macOS that ships ScreenCaptureKit (SCStream et al).
+        // SwiftPM platform versions accept arbitrary version strings, so we
+        // pin the deployment target to 12.3 instead of the coarse `.v12`
+        // (which would be 12.0) — this matches Info.plist's
+        // LSMinimumSystemVersion and keeps the Swift compiler honest about
+        // which APIs need #available guards.
+        .macOS("12.3")
     ],
     targets: [
         .target(
